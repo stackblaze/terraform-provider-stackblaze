@@ -177,9 +177,12 @@ How add-ons behave:
   running add-on changes is up to the API; check the dashboard.
 - **Detached outside Terraform:** plan shows the block being added back, and
   apply attaches the existing add-on again, with its data and credentials.
-- **`email {}`** is linked when the app is created. Added to an existing app,
-  it is stored but not linked yet, and apply warns. Link it from the dashboard
-  canvas or recreate the app.
+- **`email {}`** links the app to its environment's Email when the app is
+  created. Adding the block to an existing app links it, and removing it
+  unlinks it (its `SMTP_*` variables go), on StackBlaze servers that link and
+  unlink Email on update. On an older server, apply warns instead
+  (`Email is not linked to this app` / `Email is still linked to this app`):
+  link or detach Email from the dashboard canvas.
 - **Raw entries.** `spec_json` can still carry add-ons under `addons`, but
   only as full entries (`kind` plus `resourceDefinitions`, as
   `stackblaze export` writes them). Short forms such as

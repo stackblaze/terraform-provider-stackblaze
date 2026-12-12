@@ -634,30 +634,57 @@ func removedTypedNames(prior, plan appModel) []string {
 	return out
 }
 
+// managesAddons reports whether this resource declares typed add-ons.
+func (m *appModel) managesAddons() bool {
+	return len(m.typedEntries()) > 0
+}
+
+// liveEnvHas reports whether the live app has the env var name.
+func (r *appResource) liveEnvHas(m appModel, name string) (bool, error) {
+	var out map[string]any
+	if err := r.client.do("GET", fmt.Sprintf("/api/apps/%s/%s/%s", escape(m.Pipeline.ValueString()),
+		escape(m.Phase.ValueString()), escape(m.Name.ValueString())), nil, &out); err != nil {
+		return false, err
+	}
+	live, _ := out["spec"].(map[string]any)
+	env, _ := live["envVars"].([]any)
+	for _, e := range env {
+		if entryName(e) == name {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // warnEmailNotLinked reports an email block the server stored without
-// linking: the API links Email only when it creates an app, so an email
-// block added to an existing app has no SMTP_* variables.
+// linking. Servers before the kubero-server #3179 fix link Email only when
+// they create an app, so an email block added to an existing app has no
+// SMTP_* variables there; Email also needs a plan that includes it.
 func (r *appResource) warnEmailNotLinked(m appModel) diag.Diagnostics {
 	var diags diag.Diagnostics
 	if len(m.Email) == 0 {
 		return diags
 	}
-	var out map[string]any
-	if err := r.client.do("GET", fmt.Sprintf("/api/apps/%s/%s/%s", escape(m.Pipeline.ValueString()),
-		escape(m.Phase.ValueString()), escape(m.Name.ValueString())), nil, &out); err != nil {
+	if has, err := r.liveEnvHas(m, "SMTP_HOST"); err != nil || has {
 		return diags
 	}
-	live, _ := out["spec"].(map[string]any)
-	env, _ := live["envVars"].([]any)
-	for _, e := range env {
-		if entryName(e) == "SMTP_HOST" {
-			return diags
-		}
-	}
 	diags.AddWarning("Email is not linked to this app",
-		"The email block was stored, but the app has no SMTP_* variables. The API links the environment's Email "+
-			"add-on only when it creates an app, so adding email to an existing app does not link it yet "+
-			"(and Email needs a plan that includes it). Link it from the dashboard canvas, or recreate the app.")
+		"The email block was stored, but the app has no SMTP_* variables. Either the plan doesn't include Email, "+
+			"or this StackBlaze server version links Email only when it creates an app. "+
+			"Link it from the dashboard canvas, or recreate the app.")
+	return diags
+}
+
+// warnEmailNotUnlinked reports a removed email block the server kept: a
+// server before the kubero-server #3179 fix doesn't unlink Email on update.
+func (r *appResource) warnEmailNotUnlinked(m appModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+	if has, err := r.liveEnvHas(m, "SMTP_HOST"); err != nil || !has {
+		return diags
+	}
+	diags.AddWarning("Email is still linked to this app",
+		"The email block was removed, but the app still has its SMTP_* variables: this StackBlaze server doesn't "+
+			"unlink Email on update (older server version). Detach Email from the app on the dashboard canvas.")
 	return diags
 }
 

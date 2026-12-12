@@ -115,7 +115,7 @@ func (r *appResource) Create(ctx context.Context, req resource.CreateRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.apply(ctx, plan, skip); err != nil {
+	if err := r.apply(ctx, plan, skip, plan.managesAddons()); err != nil {
 		resp.Diagnostics.AddError("Creating app", err.Error())
 		return
 	}
@@ -203,12 +203,21 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	if resp.Diagnostics.HasError() {
 		return
 	}
+	var prior appModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
 	skip, reattach, d := r.planAddons(&plan)
 	resp.Diagnostics.Append(d...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	if err := r.apply(ctx, plan, skip); err != nil {
+	// An app whose add-ons this resource manages (now or before) always
+	// sends its full `addons` list, `[]` when empty: the API reads a missing
+	// `addons` as "keep what the app has", so a removed email block would
+	// otherwise stay linked (kubero-server #3179).
+	if err := r.apply(ctx, plan, skip, plan.managesAddons() || prior.managesAddons()); err != nil {
 		resp.Diagnostics.AddError("Updating app", err.Error())
 		return
 	}
@@ -219,8 +228,6 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	plan.ID = types.StringValue(r.id(plan))
 	resp.Diagnostics.Append(resp.State.Set(ctx, &plan)...)
 
-	var prior appModel
-	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
 	removed := removedTypedNames(prior, plan)
 	resp.Diagnostics.Append(r.removeTypedAddons(plan, removed, nil, prior.keptNames())...)
 	// A kept add-on's credentials stay with the resource (private state), so
@@ -228,6 +235,8 @@ func (r *appResource) Update(ctx context.Context, req resource.UpdateRequest, re
 	resp.Diagnostics.Append(rememberKeptCredentials(ctx, req.Private, resp.Private, prior, removed)...)
 	if len(prior.Email) == 0 {
 		resp.Diagnostics.Append(r.warnEmailNotLinked(plan)...)
+	} else if len(plan.Email) == 0 {
+		resp.Diagnostics.Append(r.warnEmailNotUnlinked(plan)...)
 	}
 }
 
@@ -278,7 +287,10 @@ func (r *appResource) id(m appModel) string {
 
 // apply upserts the app via the idempotent declarative endpoint, merging the
 // identity fields into the spec body (the server asserts they match the URL).
-func (r *appResource) apply(ctx context.Context, plan appModel, skip map[string]string) error {
+//
+// sendAddons sends `addons` even when no entry needs sending (`[]`), so the
+// API applies removals instead of keeping what the app has.
+func (r *appResource) apply(ctx context.Context, plan appModel, skip map[string]string, sendAddons bool) error {
 	var spec map[string]interface{}
 	if err := json.Unmarshal([]byte(plan.SpecJSON.ValueString()), &spec); err != nil {
 		return fmt.Errorf("spec_json is not valid JSON: %w", err)
@@ -286,7 +298,7 @@ func (r *appResource) apply(ctx context.Context, plan appModel, skip map[string]
 	spec["name"] = plan.Name.ValueString()
 	spec["pipeline"] = plan.Pipeline.ValueString()
 	spec["phase"] = plan.Phase.ValueString()
-	if typed := plan.expandAddons(skip); len(typed) > 0 {
+	if typed := plan.expandAddons(skip); len(typed) > 0 || sendAddons {
 		existing, _ := spec["addons"].([]interface{})
 		spec["addons"] = append(append([]interface{}{}, existing...), typed...)
 	}
