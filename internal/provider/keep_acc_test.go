@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -85,11 +86,30 @@ func TestAccKeepOnDestroyPostgresql(t *testing.T) {
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy: func(*terraform.State) error {
 			// Nothing left: the final destroy (keep_on_destroy = false) deleted the add-on, then the project.
-			var out map[string]any
-			if err := testAccClient().do("GET", "/api/pipelines/"+escape(project), nil, &out); err == nil && len(out) > 0 {
-				return fmt.Errorf("project %s still exists", project)
+			// The project list is authoritative; a GET by name can still answer for a moment while the
+			// delete finishes, so the list is polled.
+			deadline := time.Now().Add(2 * time.Minute)
+			for {
+				var out struct {
+					Items []struct {
+						Name string `json:"name"`
+					} `json:"items"`
+				}
+				if err := testAccClient().do("GET", "/api/pipelines", nil, &out); err != nil {
+					return err
+				}
+				found := false
+				for _, p := range out.Items {
+					found = found || p.Name == project
+				}
+				if !found {
+					return nil
+				}
+				if time.Now().After(deadline) {
+					return fmt.Errorf("project %s still exists", project)
+				}
+				time.Sleep(5 * time.Second)
 			}
-			return nil
 		},
 		Steps: []resource.TestStep{
 			{
