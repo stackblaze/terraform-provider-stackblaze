@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars and fill in, or use the STACKBLAZE_API_URL /
+# STACKBLAZE_TOKEN environment variables instead.
+endpoint = "https://dashboard.stackblaze.com" # your StackBlaze URL
+token    = "sb_pat_xxxxxxxxxxxxxxxx"
+project  = "acme"

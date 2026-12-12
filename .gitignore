@@ -1,0 +1,17 @@
+# Go build output
+/terraform-provider-stackblaze
+*.exe
+*.test
+dist/
+vendor/
+
+# Terraform working files
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+crash.log
+
+# Local vars (keep the .example)
+*.tfvars
+!*.tfvars.example

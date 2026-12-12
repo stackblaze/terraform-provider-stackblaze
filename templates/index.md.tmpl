@@ -1,0 +1,34 @@
+---
+page_title: "StackBlaze Provider"
+description: |-
+  Manage StackBlaze projects, environments, apps and add-ons as code.
+---
+
+# StackBlaze Provider
+
+{{ .Description | trimspace }}
+
+| Dashboard / CLI | Provider |
+| --- | --- |
+| Project | `stackblaze_pipeline`, the `pipeline` attribute |
+| Environment | a `phases` entry, the `phase` attribute |
+| App (service) | `stackblaze_app` |
+| Add-on | typed blocks on `stackblaze_app` (`postgresql`, `mariadb`, `valkey`, `s3`, `email`) |
+
+Errors you may see on apply:
+
+- **HTTP 403 `Infrastructure as Code is not enabled for project "..."`**: turn
+  IaC on for that project under Project Settings > General > Infrastructure
+  as Code (projects created with Terraform have it on).
+- **HTTP 402**: the change would go over a plan limit (projects, apps,
+  databases, volumes) or use an add-on the plan doesn't include. Nothing was
+  changed. `GET /api/tenants/current/plan-usage` shows usage and limits.
+- **Environments still have workloads**: an update would delete or disable an
+  environment whose namespace still has apps or volumes; see
+  `confirm_phase_delete` on `stackblaze_pipeline`.
+
+## Example Usage
+
+{{ tffile "examples/provider/provider.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}
