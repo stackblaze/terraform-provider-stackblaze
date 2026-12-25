@@ -24,7 +24,9 @@ import (
 //     declared value (the server leaves omitted fields alone and does not
 //     echo every default back);
 //   - a masked value (`********`: env values, add-on credentials) keeps its
-//     declared value, since the real value cannot be read;
+//     declared value, since the real value cannot be read; so does a text with
+//     a masked part (a command with a password: `PGPASSWORD=******** psql`)
+//     when the rest of it is as declared;
 //   - lists whose entries all carry a `name` (envVars, phases, ...) match
 //     entries by name: a declared entry gone from the live list is dropped;
 //     a live phase not declared is appended (live env vars not declared are
@@ -191,7 +193,7 @@ func project(declared, live any, path string) any {
 		}
 		return l
 	default:
-		if scalarEqual(declared, live) {
+		if scalarEqual(declared, live) || sameButMasked(declared, live) {
 			return declared
 		}
 		return live
@@ -361,6 +363,39 @@ func withoutInjected(l []any, path string) []any {
 		out = append(out, e)
 	}
 	return out
+}
+
+// sameButMasked reports whether live is declared with parts of it masked.
+func sameButMasked(declared, live any) bool {
+	d, ok := declared.(string)
+	if !ok {
+		return false
+	}
+	l, ok := live.(string)
+	if !ok {
+		return false
+	}
+	shown := strings.Split(l, maskValue)
+	last := len(shown) - 1
+	if last == 0 {
+		return false
+	}
+	rest, ok := strings.CutPrefix(d, shown[0])
+	if !ok {
+		return false
+	}
+	for _, part := range shown[1:last] {
+		// Every mask stands for at least one character.
+		if rest == "" {
+			return false
+		}
+		i := strings.Index(rest[1:], part)
+		if i < 0 {
+			return false
+		}
+		rest = rest[1+i+len(part):]
+	}
+	return len(rest) > len(shown[last]) && strings.HasSuffix(rest, shown[last])
 }
 
 func scalarEqual(a, b any) bool {

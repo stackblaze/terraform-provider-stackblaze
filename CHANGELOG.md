@@ -1,6 +1,14 @@
 # Changelog
 
-## 1.0.1 (unreleased)
+## 1.0.2
+
+### Fixed
+
+- A command with a password typed into it (`PGPASSWORD=... psql`) no longer
+  shows as a change on every plan. The API returns only the password as
+  `********`; the rest of the command is still compared.
+
+## 1.0.1
 
 ### Fixed
 
